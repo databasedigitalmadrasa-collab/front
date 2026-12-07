@@ -109,12 +109,18 @@ export default function StudentRecordingPlayerPage() {
   const [isMuted, setIsMuted] = useState(false)
   const [playbackRate, setPlaybackRate] = useState(1)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  // Playing was asked for but the next frames have not arrived yet.
+  const [buffering, setBuffering] = useState(false)
   const [showControls, setShowControls] = useState(true)
   const controlsTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   // Where to pick up after swapping in a fresh playback link, and whether one
   // has already been tried for the current failure.
   const resumeAtRef = useRef<number | null>(null)
   const relinkedRef = useRef(false)
+  // Whether the video was playing when it failed, so the fresh link carries on
+  // playing. Read from the element at the error: the browser's own 'pause'
+  // follows the error and would otherwise have reset isPlaying.
+  const resumePlayingRef = useRef(false)
 
   const fetchRecording = async () => {
     const res = await dmApi.get<RecordingResponse>(`/live-classes/${id}/recording`)
@@ -147,14 +153,25 @@ export default function StudentRecordingPlayerPage() {
     }
   }, [stillSaving])
 
+  // Start playback. play() is rejected when the browser refuses (autoplay
+  // rules), and then the button shows Play again. It is also rejected when the
+  // element is replaced (another part, a fresh link) or fails; that rejection
+  // belongs to an element that is gone, and must not stop the new one.
+  const startPlayback = (video: HTMLVideoElement) => {
+    setIsPlaying(true)
+    video.play().catch(() => {
+      if (videoRef.current === video && !video.error) setIsPlaying(false)
+    })
+  }
+
   // Video Events
   const handlePlayPause = () => {
-    if (!videoRef.current) return
-    if (videoRef.current.paused) {
-      videoRef.current.play()
-      setIsPlaying(true)
+    const video = videoRef.current
+    if (!video) return
+    if (video.paused || video.ended) {
+      startPlayback(video)
     } else {
-      videoRef.current.pause()
+      video.pause()
       setIsPlaying(false)
     }
   }
@@ -170,9 +187,12 @@ export default function StudentRecordingPlayerPage() {
     relinkedRef.current = false
     const resumeAt = resumeAtRef.current ?? 0
     resumeAtRef.current = null
+    const resumePlaying = resumePlayingRef.current
+    resumePlayingRef.current = false
     if (Number.isFinite(video.duration)) {
       setDuration(video.duration)
       if (resumeAt) video.currentTime = resumeAt
+      if (resumePlaying) startPlayback(video)
       return
     }
     // A file written by the browser's recorder (WebM especially) can arrive
@@ -184,6 +204,7 @@ export default function StudentRecordingPlayerPage() {
       video.removeEventListener("timeupdate", settle)
       video.currentTime = resumeAt
       if (Number.isFinite(video.duration)) setDuration(video.duration)
+      if (resumePlaying) startPlayback(video)
     }
     video.addEventListener("timeupdate", settle)
     video.currentTime = Number.MAX_SAFE_INTEGER
@@ -198,14 +219,24 @@ export default function StudentRecordingPlayerPage() {
     if (!video || relinkedRef.current) return
     relinkedRef.current = true
     resumeAtRef.current = video.currentTime || null
+    resumePlayingRef.current = !video.paused
     fetchRecording()
   }
 
   const selectPart = (index: number, autoplay: boolean) => {
+    const video = videoRef.current
+    if (index === part && video) {
+      // The part already showing: start it again. Its element stays, so
+      // nothing below (a new src, autoplay) would happen.
+      video.currentTime = 0
+      if (autoplay) startPlayback(video)
+      return
+    }
     setPart(index)
     setCurrentTime(0)
     setDuration(segments[index]?.duration_seconds ?? 0)
     setIsPlaying(autoplay)
+    setBuffering(autoplay)
   }
 
   const handleEnded = () => {
@@ -351,6 +382,14 @@ export default function StudentRecordingPlayerPage() {
               src={videoUrl!}
               poster={lc.thumbnail_url || undefined}
               autoPlay={isPlaying}
+              // Start fetching as soon as the page opens, so pressing Play
+              // starts the class instead of starting the download.
+              preload="auto"
+              onPlay={() => setIsPlaying(true)}
+              onPause={() => setIsPlaying(false)}
+              onWaiting={() => setBuffering(true)}
+              onPlaying={() => setBuffering(false)}
+              onCanPlay={() => setBuffering(false)}
               onTimeUpdate={handleTimeUpdate}
               onLoadedMetadata={handleLoadedMetadata}
               onDurationChange={() => {
@@ -368,6 +407,16 @@ export default function StudentRecordingPlayerPage() {
               controlsList="nodownload"
               onContextMenu={(e) => e.preventDefault()}
             />
+
+            {/* Loading spinner while playback waits for data */}
+            {isPlaying && buffering && (
+              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center" aria-live="polite">
+                <div className="flex items-center gap-2 rounded-full bg-black/60 px-4 py-2 text-xs font-semibold text-white">
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  <span>Loading…</span>
+                </div>
+              </div>
+            )}
 
             {/* Floating Play Button Overlay (when paused) */}
             {!isPlaying && (
