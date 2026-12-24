@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -57,6 +58,7 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { apiClient } from "@/lib/api-client"
 import { getAuthToken } from "@/lib/auth"
+import { composeTo } from "@/lib/emails"
 import { AddUserWithReferralModal } from "@/components/admin/AddUserWithReferralModal"
 
 interface User {
@@ -91,6 +93,7 @@ const ITEMS_PER_PAGE = 10
 
 export default function ManageUsersPage() {
   const { toast } = useToast()
+  const router = useRouter()
   const [users, setUsers] = useState<User[]>([])
   const [loading, setLoading] = useState(false)
   const [selectedUsers, setSelectedUsers] = useState<number[]>([])
@@ -293,6 +296,11 @@ export default function ManageUsersPage() {
     setLoading(false)
   }
 
+  /** Open the email writer with these people already chosen. */
+  const emailUsers = (ids: number[]) => {
+    router.push(composeTo(ids))
+  }
+
   // Handle bulk actions
   const handleBulkAction = async (action: string) => {
     if (selectedUsers.length === 0) {
@@ -309,10 +317,7 @@ export default function ManageUsersPage() {
         handleExportUsers(selectedUsers)
         break
       case "email":
-        toast({
-          title: "Email Feature",
-          description: `Sending email to ${selectedUsers.length} users...`,
-        })
+        emailUsers(selectedUsers)
         break
       case "delete":
         // Bulk delete would require multiple API calls
@@ -693,6 +698,11 @@ export default function ManageUsersPage() {
                             }}>
                               <Users className="w-4 h-4 mr-2" />
                               Manage Roles
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem onClick={() => emailUsers([user.id])}>
+                              <Mail className="w-4 h-4 mr-2" />
+                              Send Email
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem

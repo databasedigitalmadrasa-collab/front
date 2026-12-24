@@ -24,6 +24,7 @@ import {
   ImageIcon,
   Ticket,
   Radio,
+  Mail,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/use-auth"
@@ -59,6 +60,7 @@ export function AdminSidebar({ isOpen = true, onClose }: AdminSidebarProps) {
 
     // Support & Engagement
     { name: "Growth & Support", icon: null, href: "#" },
+    { name: "Emails", icon: Mail, href: "/admin/emails" },
     { name: "Support Requests", icon: AlertCircle, href: "/admin/support-requests" },
     { name: "Affiliate Requests", icon: Users, href: "/admin/affiliate-requests" },
     { name: "Affiliates", icon: Users, href: "/admin/affiliates" },
